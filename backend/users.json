@@ -17,7 +17,7 @@
       "role": "passenger",
       "balance": 0,
       "referrerId": null,
-      "name": "Masharipov.R",
+      "name": "Palonkasova.R",
       "createdAt": "2026-10-14T20:17:52.413Z"
     },
     {
@@ -27,7 +27,7 @@
       "role": "passenger",
       "balance": 0,
       "referrerId": 900001910,
-      "name": "Tangriberganov.I",
+      "name": "Palonkasova.I",
       "createdAt": "2026-10-14T20:18:57.596Z"
     },
     {
@@ -37,7 +37,7 @@
       "role": "driver",
       "balance": 0,
       "referrerId": null,
-      "name": "Oq Cobalt 90V572ZA",
+      "name": "Oq Cobalt 90V000ZA",
       "createdAt": "2026-10-14T20:20:52.450Z"
     },
     {
@@ -47,7 +47,7 @@
       "role": "driver",
       "balance": 0,
       "referrerId": 330007605,
-      "name": "Oq Cobalt 90Y919ZA",
+      "name": "Oq Cobalt 90Y000ZA",
       "createdAt": "2026-10-14T20:22:34.446Z"
     }
   ]
