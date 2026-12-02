@@ -109,16 +109,17 @@ app.post("/api/trip", (req, res) => {
   if (driverId && activeTrips[driverId]) {
     delete activeTrips[driverId];
   }
-
   // Buyurtmani topamiz va "finished" qilamiz
   const orderIndex = orders.findIndex(o =>
-    o.driverId == driverId && (o.status === "accepted" || o.status === "waiting")
+  o.driverId == driverId && (o.status === "accepted" || o.status === "waiting" || o.status === "arrived")
   );
 
   if (orderIndex !== -1) {
     orders[orderIndex].status = "finished";
     orders[orderIndex].finishedAt = Date.now();
     orders[orderIndex].finalPrice = roundedPrice;
+	delete orders[orderIndex].driverName;
+    delete orders[orderIndex].driverPhone;
   }
 
   // Haydovchini bo'shatamiz
@@ -377,18 +378,16 @@ app.post("/api/login", (req, res) => {
 });
 
 app.post("/api/trip/start", (req, res) => {
-  const { driverId, ...tripData } = req.body;
+  const { driverId, status, ...tripData } = req.body;
   if (!driverId) return res.json({ success: false, error: "driverId kerak" });
 
   activeTrips[driverId] = {
     ...tripData,
-    status: "running",
+    status: status || "running",   // ← kelgan statusni saqlaymiz
     startedAt: Date.now()
   };
   res.json({ success: true });
 });
-
-
 
 app.post("/api/trip/update", (req, res) => {
   const { driverId, ...tripData } = req.body;
@@ -421,14 +420,47 @@ app.post("/api/order/accept", (req, res) => {
 
   order.status = "accepted";
   const driver = drivers.find(d => d.id === driverId);
-if (driver) {
-  driver.busy = true;
-}
+  if (driver) {
+    driver.busy = true;
+  }
   order.acceptedAt = Date.now();
-
+  // 🔥 YANGI: haydovchi ismi va telefonini buyurtmaga yozamiz.
+  // Yo'lovchi buni faqat qabul qilingandan keyin ko'radi.
+  try {
+    const usersDB = JSON.parse(fs.readFileSync("./users.json"));
+    const driverUser = usersDB.users.find(u => u.id == driverId);
+    order.driverName  = driverUser?.name  || null;
+    order.driverPhone = driverUser?.phone || null;
+  } catch (e) {
+    console.error("Haydovchi ma'lumotini o‘qishda xato:", e);
+    order.driverName  = null;
+    order.driverPhone = null;
+  }
   res.json({ success: true, orderId: order.id });
 });
 
+// ==================== HAYDOVCHI YETIB KELDI ====================
+app.post("/api/order/arrived", (req, res) => {
+  const { driverId, orderId } = req.body;
+
+  if (!driverId || !orderId) {
+    return res.json({ success: false, error: "driverId va orderId kerak" });
+  }
+
+  const order = orders.find(o => o.id == orderId && o.driverId == driverId);
+
+  if (!order) {
+    return res.json({ success: false, error: "Buyurtma topilmadi" });
+  }
+
+  // Statusni "arrived" qilamiz
+  order.status = "arrived";
+  order.arrivedAt = Date.now();
+
+  console.log(`✅ Driver ${driverId} order ${orderId} ga yetib keldi`);
+
+  res.json({ success: true });
+});
 
 
 let driverLocation = null;
@@ -482,12 +514,10 @@ app.get("/api/order/driver/:driverId", (req, res) => {
   // Ham 'waiting' (yangi), ham 'accepted' (qabul qilingan) buyurtmalarni qaytaramiz
   const order = orders.find(
     o => o.driverId == driverId && 
-    (o.status === "waiting" || o.status === "accepted")
+    (o.status === "waiting" || o.status === "accepted" || o.status === "arrived")
   );
-
   res.json(order || null);
 });
-
 
 app.get("/api/order/passenger/:orderId", (req, res) => {
   const { orderId } = req.params;
@@ -546,6 +576,31 @@ app.post("/api/driver/offline", (req, res) => {
   res.json({ success: true });
 });
 
+// ==================== HAYDOVCHI HISOBLAGAN MASOFA / NARX / ETA NI SAQLASH ====================
+app.post("/api/order/pickup-info", (req, res) => {
+  const { orderId, distance, eta, startPrice, freeWaitRemaining } = req.body;
+
+  if (!orderId) {
+    return res.json({ success: false, error: "orderId kerak" });
+  }
+
+  const order = orders.find(o => o.id == orderId);
+  if (!order) {
+    return res.json({ success: false, error: "Buyurtma topilmadi" });
+  }
+
+  if (distance !== undefined) order.pickupDistance = Number(distance);
+  if (eta !== undefined)      order.pickupETA = Number(eta);
+  if (startPrice !== undefined) order.startPrice = Number(startPrice);
+
+  // 🔥 YANGI: bepul kutish qolgan vaqti
+  if (freeWaitRemaining !== undefined) {
+    order.freeWaitRemaining = Number(freeWaitRemaining);
+  }
+
+  res.json({ success: true });
+});
+
 app.post("/api/order/cancel", (req, res) => {
   const { orderId } = req.body;
   const order = orders.find(o => o.id == orderId);
@@ -560,6 +615,8 @@ app.post("/api/order/cancel", (req, res) => {
 
     order.status = "cancelled";
     order.cancelledAt = Date.now();
+	delete order.driverName;
+    delete order.driverPhone;
 
     // ========== 1. AVVAL NARXNI OLISH ==========
     let finalPrice = 0;
@@ -603,7 +660,6 @@ app.post("/api/order/cancel", (req, res) => {
 
   res.json({ success: true });
 });
-
 // Serverni ishga tushirish (Render uchun mos)
 const PORT = process.env.PORT || 3000;
 
@@ -639,6 +695,11 @@ function reassignOrder(order) {
 
   // Eski haydovchini bu buyurtma uchun ban qilamiz (oldingi kod)
   order.driverId = null;
+  delete order.pickupDistance;   // 🔥 YANGI
+  delete order.pickupETA;
+  delete order.startPrice;
+  delete order.driverName;     // 🔥 YANGI
+  delete order.driverPhone;    // 🔥 YANGI
 
   const eligibleDrivers = drivers.filter(driver => {
     if (driver.busy || driver.id === oldDriverId) return false;
