@@ -588,11 +588,36 @@ style="display:none; font-size:0.95rem; color:#0f0; margin-top:18px; line-height
 
 <script>
  // 📌 Telefon va kompyuter uchun IP ni aniqlash
-const API_URL =
-  location.hostname === "localhost"
-    ? "http://localhost:3000"
-    : "https://oli-mtaxi-backend.onrender.com";
-
+const API_URL = "https://oli-mtaxi-backend.onrender.com";
+	// ==================== GPS RUXSAT SO'RASH ====================
+async function requestLocationPermission() {
+  const GeoPlugin = window.Capacitor?.Plugins?.Geolocation;
+  
+  if (!GeoPlugin) {
+    console.warn('⚠️ Capacitor Geolocation plugin topilmadi');
+    return true; // brauzer API sinab ko'riladi
+  }
+  
+  try {
+    const perm = await GeoPlugin.checkPermissions();
+    if (perm.location === 'granted') {
+      console.log('✅ GPS ruxsati bor');
+      return true;
+    }
+    
+    const req = await GeoPlugin.requestPermissions();
+    if (req.location === 'granted') {
+      console.log('✅ GPS ruxsati berildi');
+      return true;
+    }
+    
+    alert('❌ GPS ruxsati berilmadi.\n\nIltimos, telefon sozlamalaridan "MTaxi" ilovasiga joylashuv ruxsatini bering:\nSozlamalar → Ilovalar → MTaxi → Ruxsatlar → Joylashuv');
+    return false;
+  } catch (e) {
+    console.error('Permission xato:', e);
+    return true;
+  }
+}
   let routeDrawn = false;
 
   let useManualLocation = false;
@@ -997,11 +1022,17 @@ fetch(API_URL + "/api/driver/location", {
 
   } //funksiya tugashdi
 
-  function onError(err) {
-
-    console.log("GPS xato:", err.message);
-
+ function onError(err) {
+  console.error("GPS xato:", err.message, "code:", err.code);
+  
+  if (err.code === 1) {
+    alert('❌ GPS ruxsati rad etilgan.\n\nSozlamalar → Ilovalar → MTaxi → Ruxsatlar → Joylashuv → "Ruxsat berish"');
+  } else if (err.code === 2) {
+    alert('📍 GPS o\'chirilgan.\n\nIltimos, telefonning yuqori panelidan joylashuvni (GPS) yoqing.');
+  } else if (err.code === 3) {
+    console.warn('GPS vaqt tugadi, qayta urinilmoqda...');
   }
+}
 
   function calculate() {
 
@@ -1072,9 +1103,31 @@ function updateNetworkStatus() {
 
 // dastur ochilganda
 updateNetworkStatus();
-
 // internet o‘zgarganda
-window.addEventListener("online", updateNetworkStatus);
+window.addEventListener("online", async () => {
+  updateNetworkStatus();
+  // Pending tripni yuborish
+  const pending = localStorage.getItem("pendingEndTrip");
+  if (pending) {
+    try {
+      const tripData = JSON.parse(pending);
+      const res = await fetch(API_URL + "/api/trip", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(tripData)
+      });
+      const data = await res.json();
+      if (data.success) {
+        localStorage.removeItem("pendingEndTrip");
+        console.log("✅ Pending trip yuborildi");
+        loadWallet();
+        if (isOnline) watchOrdersForDriver();
+      }
+    } catch (e) {
+      console.log("Pending trip hali yuborilmadi");
+    }
+  }
+});
 window.addEventListener("offline", updateNetworkStatus);
 
 let isOnline = false;
@@ -1091,22 +1144,19 @@ function enableTracking() {
     {
       enableHighAccuracy: true,
       maximumAge: 1000,
-      timeout: 5000
+      timeout: 30000
     }
   );
 }//Funksiya tugadi
 
-function goOnline() {
-  if (!userId) { 
-    alert("Avval tizimga kiring!"); 
-    return; 
-  }
-  if (!navigator.onLine) {
-    alert("Internet yo‘q. Linyaga chiqib bo‘lmaydi.");
-    return;
-  }
+async function goOnline() {
+  if (!userId) { alert("Avval tizimga kiring!"); return; }
+  if (!navigator.onLine) { alert("Internet yo'q. Linyaga chiqib bo'lmaydi."); return; }
   
-  // 🔥 Backendga so‘rov (balans tekshiriladi)
+  // 🔥 GPS ruxsatini so'rash
+  const granted = await requestLocationPermission();
+  if (!granted) return;
+   
   fetch(API_URL + "/api/driver/online", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -1115,12 +1165,10 @@ function goOnline() {
   .then(res => res.json())
   .then(data => {
     if (!data.success) {
-      // Manfiy balans yoki boshqa xato
-      alert("🚫 " + (data.error || "Linyaga chiqib bo‘lmadi"));
+      alert("🚫 " + (data.error || "Linyaga chiqib bo'lmadi"));
       return;
     }
     
-    // Muvaffaqiyatli
     isOnline = true;
     document.getElementById("goOnlineBtn").style.display = "none";
     document.getElementById("goOfflineBtn").style.display = "block";
@@ -1131,7 +1179,7 @@ function goOnline() {
   })
   .catch(err => {
     console.error("Online status xato:", err);
-    alert("Server bilan bog‘lanib bo‘lmadi");
+    alert("Server bilan bog'lanib bo'lmadi");
   });
 }
 
@@ -1204,28 +1252,33 @@ let yMap;
 let driverPlacemark;
 let route = null;
 
+let mapInitializing = false;
+
 function initMap(lat, lng) {
+  if (yMap || mapInitializing) return;
+  mapInitializing = true;
+  
   ymaps.ready(() => {
+    if (yMap) { mapInitializing = false; return; }
+    
     yMap = new ymaps.Map("map", {
       center: [lat, lng],
       zoom: 16,
       controls: []
     });
-
+    
     driverPlacemark = new ymaps.Placemark(
       [lat, lng],
       { balloonContent: "🚕 Siz shu yerdasiz" },
       { preset: "islands#greenDotIcon" }
     );
-
+    
     yMap.geoObjects.add(driverPlacemark);
+    mapInitializing = false;
   });
-document.getElementById("mapLoading")?.remove();
-
-setTimeout(() => {
-  yMap.container.fitToViewport();
-}, 300);
-
+  
+  document.getElementById("mapLoading")?.remove();
+  setTimeout(() => { if (yMap) yMap.container.fitToViewport(); }, 300);
 }
 
 let role = null;
@@ -1266,14 +1319,13 @@ function setRole(selectedRole) {
   }
   console.log("Rol tanlandi:", role);
 }
-
-
- function endTrip() {
+function endTrip() {
   if (!tripActive) {
     alert("Safar hali boshlanmagan");
     return;
   }
-// 🔥 Darhol countdown ni to‘xtatamiz
+
+  // Timerlarni tozalash
   if (autoStartCountdownInterval) {
     clearInterval(autoStartCountdownInterval);
     autoStartCountdownInterval = null;
@@ -1283,105 +1335,101 @@ function setRole(selectedRole) {
     autoStartTimeout = null;
   }
   autoStartRemainingSec = 0;
+
   tripActive = false;
   stopTrip();
-   // ========== SAQLAB OLISH ==========
-  const savedPassengerId = currentOrder?.passengerId;   // ← shu yerda
- // ========== DARHOL TOZALASH ==========
+
+  // ========== MA'LUMOTLARNI SAQLAB OLISH ==========
+  const savedPassengerId = currentOrder?.passengerId;
+  const savedOrderId = currentOrder?.id;
+  const finalTime = document.getElementById("time").innerText;
+  const finalDistance = totalDistance.toFixed(2);
+  const finalPrice = document.getElementById("price").innerText;
+
+  // ========== DARHOL LOKAL TOZALASH ==========
   currentOrder = null;
- routeDrawn = false;
-  // 2. Xaritadagi marshrutni o'chirish
+  routeDrawn = false;
+
   if (route && yMap) {
     yMap.geoObjects.remove(route);
     route = null;
   }
-    if (orderWatcher) {
+
+  if (orderWatcher) {
     clearInterval(orderWatcher);
     orderWatcher = null;
   }
-  // ✅ Safarni backend ga yuboramiz
-fetch(API_URL + "/api/trip", {
-  method: "POST",
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({
+
+  // UI ni darhol yopish
+  document.getElementById("tripPanel").style.display = "none";
+  document.getElementById("orderBox").style.display = "none";
+  const acceptBtn = document.getElementById("acceptBtn");
+  if (acceptBtn) acceptBtn.style.display = "block";
+
+  const tripBtn = document.getElementById("tripBtn");
+  const arrivedBtn = document.getElementById("arrivedBtn");
+  if (tripBtn) tripBtn.style.display = "none";
+  if (arrivedBtn) arrivedBtn.style.display = "block";
+
+  // ========== BACKENDGA YUBORISH (internet bo‘lmasa ham urinadi) ==========
+  const tripPayload = {
     role: role,
-    driverId: userId,                          // ← MUHIM O‘ZGARISH!
-	 passengerId: savedPassengerId,          // ← shu yerda ishlatiladi
-    time: document.getElementById("time").innerText,
-    distance: totalDistance.toFixed(2),
-    price: document.getElementById("price").innerText
+    driverId: userId,
+    passengerId: savedPassengerId,
+    time: finalTime,
+    distance: finalDistance,
+    price: finalPrice,
+    orderId: savedOrderId          // qo‘shimcha xavfsizlik uchun
+  };
+
+  fetch(API_URL + "/api/trip", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(tripPayload)
   })
-})
   .then(res => res.json())
   .then(data => {
     console.log("Backend javobi:", data);
-	
-	 // 🔥 YANGI: Komissiya haqida xabar ko'rsatish
     if (data.commission) {
-      const commissionMsg = 
-        `✅ Safar yakunlandi!\n\n` +
-        `💰 Jami: ${data.roundedPrice} so'm\n` +
-        `📊 Komissiya (12%): ${data.commission} so'm\n` +
-        `💳 Sizga: ${data.roundedPrice - data.commission} so'm`;
-      
-      // Modalga qo'shimcha ma'lumot qo'shish
       document.getElementById("mCommission").innerText = data.commission;
       document.getElementById("mNetIncome").innerText = data.roundedPrice - data.commission;
     }
-	
-	 // 🔥 YANGI: Narxni 100 ga yaxlitlab ko'rsatish
-  if (data.roundedPrice) {
-    document.getElementById("price").innerText = data.roundedPrice;
-    document.getElementById("mPrice").innerText = data.roundedPrice;
-  }
-   // 🔥 MANFIY BALANS TEKSHIRUVI
+    if (data.roundedPrice) {
+      document.getElementById("price").innerText = data.roundedPrice;
+      document.getElementById("mPrice").innerText = data.roundedPrice;
+    }
     if (data.balanceWentNegative) {
       alert(
-        `🚫 DIQQAT!\n\n` +
-        `Safar yakunlandi, lekin balansingiz manfiy bo‘lib qoldi:\n` +
-        `${data.finalBalance} so‘m\n\n` +
-        `Siz avtomatik ravishda linyadan chiqarildingiz.\n` +
-        `Linyaga chiqish uchun avval xamyoningizni to‘ldiring.`
+        `🚫 DIQQAT!\n\nSafar yakunlandi, lekin balansingiz manfiy bo‘lib qoldi:\n` +
+        `${data.finalBalance} so‘m\n\nSiz avtomatik ravishda linyadan chiqarildingiz.`
       );
-      
-      // Avtomatik offline qilish
       goOffline();
     }
-   arrivedToPickup = false;
-   reset();
-   loadWallet();   // ←balans yangilash
+    arrivedToPickup = false;
+    reset();
+    loadWallet();
+    openEndTripModal();
+    watchOrdersForDriver();   // qayta ishga tushirish
   })
   .catch(err => {
     console.error("Xato backendga yuborishda:", err);
+    // 🔥 INTERNET YO‘Q BO‘LSA HAM LOKAL TOZALASHNI SAQLAB QOLAMIZ
+    // Va qayta urinish uchun localStorage ga yozamiz
+    const pendingTrip = {
+      ...tripPayload,
+      timestamp: Date.now()
+    };
+    localStorage.setItem("pendingEndTrip", JSON.stringify(pendingTrip));
+    alert(
+      "⚠️ Internet yo‘q!\n\n" +
+      "Safar lokalda yakunlandi.\n" +
+      "Internet paydo bo‘lganda avtomatik yuboriladi."
+    );
+    arrivedToPickup = false;
+    reset();
+    openEndTripModal();
+    // watchOrdersForDriver ni chaqirmaymiz — chunki backend hali bilmaydi
   });
-
-  // UI elementlarini yangilash
-  const btn = document.getElementById("tripBtn");
-  if (btn) {
-    btn.innerText = "▶ Start";
-    btn.style.background = "#0f0";
-    btn.style.color = "#000";
-  }
-   const tripBtn = document.getElementById("tripBtn");
-   const arrivedBtn = document.getElementById("arrivedBtn");
- if (tripBtn) {
-  tripBtn.style.display = "none";
-}
- if (arrivedBtn) {
-  arrivedBtn.style.display = "block";
-}
-  document.getElementById("tripPanel").style.display = "none";
-  document.getElementById("orderBox").style.display = "none";
-  
-  const acceptBtn = document.getElementById("acceptBtn");
-  if (acceptBtn) {
-    acceptBtn.style.display = "block";
-  }
-  watchOrdersForDriver(); 
-  openEndTripModal();
-  document.getElementById("orderBox").style.display = "none";
-  document.getElementById("tripPanel").style.display = "none";
-  document.getElementById("acceptBtn").style.display = "block";
 }
 async function cancelOrder() {
   if (!currentOrder) {
@@ -1653,18 +1701,32 @@ function initPassengerMap(lat, lng) {
 }
 
 
-function locatePassenger() {
+async function locatePassenger() {
   if (useManualLocation) {
-    console.log("📌 Qo‘lda tanlangan joy ishlatilmoqda");
+    console.log("📌 Qo'lda tanlangan joy ishlatilmoqda");
     return;
   }
-
   if (pMap) return;
-
-  navigator.geolocation.getCurrentPosition(pos => {
-    const { latitude, longitude } = pos.coords;
-    initPassengerMap(latitude, longitude);
-  });
+  
+  const granted = await requestLocationPermission();
+  if (!granted) {
+    // Ruxsat berilmasa ham xaritani Tashkent bilan ko'rsatamiz
+    initPassengerMap(41.311081, 69.240562);
+    return;
+  }
+  
+  navigator.geolocation.getCurrentPosition(
+    pos => {
+      const { latitude, longitude } = pos.coords;
+      initPassengerMap(latitude, longitude);
+    },
+    err => {
+      console.error('Passenger GPS xato:', err);
+      // Zaxira: Tashkent
+      initPassengerMap(41.311081, 69.240562);
+    },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+  );
 }
 
  async function orderTaxi() {
