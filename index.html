@@ -1324,7 +1324,6 @@ function endTrip() {
     alert("Safar hali boshlanmagan");
     return;
   }
-
   // Timerlarni tozalash
   if (autoStartCountdownInterval) {
     clearInterval(autoStartCountdownInterval);
@@ -1335,43 +1334,40 @@ function endTrip() {
     autoStartTimeout = null;
   }
   autoStartRemainingSec = 0;
-
   tripActive = false;
   stopTrip();
-
-  // ========== MA'LUMOTLARNI SAQLAB OLISH ==========
+  // ========== 1. BARCHA YAKUNIY QIYMATLARNI AVVAL SAQLAB OLISH ==========
   const savedPassengerId = currentOrder?.passengerId;
   const savedOrderId = currentOrder?.id;
   const finalTime = document.getElementById("time").innerText;
   const finalDistance = totalDistance.toFixed(2);
-  const finalPrice = document.getElementById("price").innerText;
-
-  // ========== DARHOL LOKAL TOZALASH ==========
+  const finalPrice = document.getElementById("price").innerText;   // ← asl narx
+  // ========== 2. LOKAL TOZALASH ==========
   currentOrder = null;
   routeDrawn = false;
-
   if (route && yMap) {
     yMap.geoObjects.remove(route);
     route = null;
   }
-
   if (orderWatcher) {
     clearInterval(orderWatcher);
     orderWatcher = null;
   }
-
-  // UI ni darhol yopish
+  // UI ni yopish
   document.getElementById("tripPanel").style.display = "none";
   document.getElementById("orderBox").style.display = "none";
   const acceptBtn = document.getElementById("acceptBtn");
   if (acceptBtn) acceptBtn.style.display = "block";
-
   const tripBtn = document.getElementById("tripBtn");
   const arrivedBtn = document.getElementById("arrivedBtn");
-  if (tripBtn) tripBtn.style.display = "none";
+  if (tripBtn) {
+    tripBtn.style.display = "none";
+    tripBtn.innerText = "▶ Start";
+    tripBtn.style.background = "#0f0";
+    tripBtn.style.color = "#000";
+  }
   if (arrivedBtn) arrivedBtn.style.display = "block";
-
-  // ========== BACKENDGA YUBORISH (internet bo‘lmasa ham urinadi) ==========
+  // ========== 3. BACKENDGA YUBORISH ==========
   const tripPayload = {
     role: role,
     driverId: userId,
@@ -1379,9 +1375,8 @@ function endTrip() {
     time: finalTime,
     distance: finalDistance,
     price: finalPrice,
-    orderId: savedOrderId          // qo‘shimcha xavfsizlik uchun
+    orderId: savedOrderId
   };
-
   fetch(API_URL + "/api/trip", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -1390,14 +1385,18 @@ function endTrip() {
   .then(res => res.json())
   .then(data => {
     console.log("Backend javobi:", data);
+    let commission = 0;
+    let netIncome = 0;
+    let shownPrice = finalPrice;
     if (data.commission) {
-      document.getElementById("mCommission").innerText = data.commission;
-      document.getElementById("mNetIncome").innerText = data.roundedPrice - data.commission;
+      commission = data.commission;
+      netIncome = data.roundedPrice - data.commission;
     }
     if (data.roundedPrice) {
-      document.getElementById("price").innerText = data.roundedPrice;
-      document.getElementById("mPrice").innerText = data.roundedPrice;
+      shownPrice = data.roundedPrice;
     }
+    // Modalni TO‘G‘RI qiymatlar bilan ochamiz
+    openEndTripModal(finalTime, finalDistance, shownPrice, commission, netIncome);
     if (data.balanceWentNegative) {
       alert(
         `🚫 DIQQAT!\n\nSafar yakunlandi, lekin balansingiz manfiy bo‘lib qoldi:\n` +
@@ -1406,15 +1405,15 @@ function endTrip() {
       goOffline();
     }
     arrivedToPickup = false;
-    reset();
+    reset();                 // endi modal ochilgandan keyin reset qilamiz
     loadWallet();
-    openEndTripModal();
-    watchOrdersForDriver();   // qayta ishga tushirish
+    watchOrdersForDriver();
   })
   .catch(err => {
     console.error("Xato backendga yuborishda:", err);
-    // 🔥 INTERNET YO‘Q BO‘LSA HAM LOKAL TOZALASHNI SAQLAB QOLAMIZ
-    // Va qayta urinish uchun localStorage ga yozamiz
+    // Offline: asl narx bilan modal ochamiz
+    openEndTripModal(finalTime, finalDistance, finalPrice, 0, 0);
+    // Pending saqlash
     const pendingTrip = {
       ...tripPayload,
       timestamp: Date.now()
@@ -1426,9 +1425,7 @@ function endTrip() {
       "Internet paydo bo‘lganda avtomatik yuboriladi."
     );
     arrivedToPickup = false;
-    reset();
-    openEndTripModal();
-    // watchOrdersForDriver ni chaqirmaymiz — chunki backend hali bilmaydi
+    reset();                 // modal ochilgandan keyin
   });
 }
 async function cancelOrder() {
@@ -1508,20 +1505,15 @@ async function cancelOrder() {
   if (arrivedBtn) arrivedBtn.style.display = "block";
   if (tripBtn) tripBtn.style.display = "none";
 }
-
-
 //MODAL OYNASI OCHISH Funksiya BOSHLANDI
-function openEndTripModal() {
-  const finalTime = document.getElementById("time").innerText;
-  const finalDistance = totalDistance.toFixed(2);
-  const finalPrice = document.getElementById("price").innerText;
-
-  document.getElementById("mTime").innerText = finalTime;
-  document.getElementById("mDistance").innerText = finalDistance;
-  document.getElementById("mPrice").innerText = finalPrice;
+function openEndTripModal(time, distance, price, commission = 0, netIncome = 0) {
+  document.getElementById("mTime").innerText = time;
+  document.getElementById("mDistance").innerText = distance;
+  document.getElementById("mPrice").innerText = price;
+  document.getElementById("mCommission").innerText = commission;
+  document.getElementById("mNetIncome").innerText = netIncome;
   document.getElementById("endTripModal").style.display = "flex";
 }
-
 //MODAL OYNASI Yopish Funksiya BOSHLANDI
  function closeEndTripModal() {
   document.getElementById("endTripModal").style.display = "none";
