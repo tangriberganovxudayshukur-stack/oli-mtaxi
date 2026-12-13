@@ -13,6 +13,9 @@ const app = express();
 
 app.use(cors());
 app.use(express.json()); // JSON body ni o‘qish uchun
+app.get("/api/ping", (req, res) => {
+  res.json({ success: true, time: Date.now() });
+});
 
 // ⚡ BU YERGA SAFAR ENDPOINTLARINI QO‘SHASIZ
 
