@@ -1088,24 +1088,29 @@ fetch(API_URL + "/api/driver/location", {
   // Har 500 m = 1 daqiqa
   return roundedMeters / 500;
 }
-
-function updateNetworkStatus() {
-  const statusEl = document.getElementById("netStatus");
-
-  if (navigator.onLine) {
-    statusEl.innerText = "🟢 Online";
-    statusEl.className = "status online";
-  } else {
-    statusEl.innerText = "🔴 Offline";
-    statusEl.className = "status offline";
+// ==================== INTERNET HOLATI ====================
+async function checkRealInternet() {
+  try {
+    const c = new AbortController();
+    const t = setTimeout(() => c.abort(), 5000);
+    await fetch(API_URL + "/api/ping?t=" + Date.now(), {
+      cache: "no-store", signal: c.signal
+    });
+    clearTimeout(t);
+    return true;
+  } catch (e) {
+    return false;
   }
 }
-
-// dastur ochilganda
-updateNetworkStatus();
-// internet o‘zgarganda
-window.addEventListener("online", updateNetworkStatus);
-window.addEventListener("offline", updateNetworkStatus);
+async function updateNetworkStatus() {
+  const statusEl = document.getElementById("netStatus");
+  if (!statusEl) return;
+  const ok = await checkRealInternet();
+  statusEl.innerText = ok ? "🟢 Online" : "🔴 Offline";
+  statusEl.className = "status " + (ok ? "online" : "offline");
+}
+updateNetworkStatus();               // darhol
+setInterval(updateNetworkStatus, 10000);   // har 10 sek
 let isOnline = false;
 function enableTracking() {
   if (!navigator.geolocation) {
@@ -1126,8 +1131,7 @@ function enableTracking() {
 
 async function goOnline() {
   if (!userId) { alert("Avval tizimga kiring!"); return; }
-  if (!navigator.onLine) { alert("Internet yo'q. Linyaga chiqib bo'lmaydi."); return; }
-  
+if (!(await checkRealInternet())) { alert("Internet yo'q. Linyaga chiqib bo'lmaydi."); return; }  
   // 🔥 GPS ruxsatini so'rash
   const granted = await requestLocationPermission();
   if (!granted) return;
@@ -1296,14 +1300,9 @@ function setRole(selectedRole) {
 }
   function endTrip() {
   // ========== 1. INTERNET TEKSHIRUVI ==========
-  if (!navigator.onLine) {
-    alert(
-      "⚠️ Internet yo‘q!\n\n" +
+ if (!(await checkRealInternet())) { alert( "⚠️ Internet yo‘q!\n\n" +
       "Safarni yakunlash uchun internet kerak.\n" +
-      "Internet yoqilgach qayta bosing."
-    );
-    return;   // ← hech narsa o‘zgarmaydi, funksiya to‘xtaydi
-  }
+      "Internet yoqilgach qayta bosing."); return; }
   if (!tripActive) {
     alert("Safar hali boshlanmagan");
     return;
