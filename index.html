@@ -340,7 +340,7 @@ style="display:none; font-size:0.95rem; color:#0f0; margin-top:18px; line-height
                         
                 <div id="netStatus" class="status offline">🔴 Offline</div>
 
-                <button type="button" id="walletDisplayDriver" class="wallet-btn" onclick="loadWallet()">
+                <button type="button" id="walletDisplayDriver" class="wallet-btn" onclick="loadWallet(true)">
                   💰 Xamyon: <span id="driverBalance">0</span> so‘m
                   <span class="refresh-icon" title="Yangilash">🔄</span>
                 </button>
@@ -428,7 +428,7 @@ style="display:none; font-size:0.95rem; color:#0f0; margin-top:18px; line-height
 
 <div id="passengerUI" style="display:none">
   <h3>🧍 Yo‘lovchi paneli</h3>
-             <button type="button" id="walletDisplayPassenger" class="wallet-btn" onclick="loadWallet()">
+             <button type="button" id="walletDisplayPassenger" class="wallet-btn" onclick="loadWallet(true)">
                💰 Xamyon: <span id="passengerBalance">0</span> so‘m
                <span class="refresh-icon" title="Yangilash">🔄</span>
              </button> 
@@ -520,7 +520,7 @@ style="display:none; font-size:0.95rem; color:#0f0; margin-top:18px; line-height
                          <h3>🛠 Admin paneli</h3>
                          <p>Haydovchilar va buyurtmalar</p>
 						 // adminUI div ichiga qo‘shiladigan HTML
-                       <button type="button" id="walletDisplayAdmin" class="wallet-btn" onclick="loadWallet()">
+                       <button type="button" id="walletDisplayAdmin" class="wallet-btn" onclick="loadWallet(true)">
                           💰 Admin Xamyoni: <span id="adminBalance">0</span> so‘m
                           <span class="refresh-icon" title="Yangilash">🔄</span>
                        </button>
@@ -1302,7 +1302,7 @@ function setRole(selectedRole) {
   // ========== 1. INTERNET TEKSHIRUVI ==========
  if (!(await checkRealInternet())) { alert( "⚠️ Internet yo‘q!\n\n" +
       "Safarni yakunlash uchun internet kerak.\n" +
-      "Internet yoqilgach qayta bosing."); return; }
+      "Internet yongach qayta urining."); return; }
   if (!tripActive) {
     alert("Safar hali boshlanmagan");
     return;
@@ -2487,7 +2487,11 @@ window.addEventListener("load", () => {
 
   const currentDigits = (inputEl?.value || "").replace(/[^0-9]/g, "").substring(0, 9);
   if (currentDigits !== id) return;
-
+  // 🔥 YANGI: internet tekshiruvi
+  if (!(await checkRealInternet())) {
+    alert("⚠️ Internet yo‘q!\n\nFoydalanuvchini izlash uchun internet kerak.\nInternet yoqilgach ID raqamni qayta tering.");
+    return;
+  }
   // Qidirish boshlandi → spinner chiqadi
   infoEl.innerText = "";
   loaderEl.style.display = "block";
@@ -2550,8 +2554,16 @@ window.setRole = function(selectedRole) {
 };
 
 // ==================== XAMYON FUNKSIYALARI ====================
- async function loadWallet() {
+async function loadWallet(showAlert = false) {
   if (!userId) return;
+
+  // 🔥 YANGI: internet tekshiruvi (faqat tugma bosilganda alert)
+  if (!(await checkRealInternet())) {
+    if (showAlert) {
+      alert("⚠️ Internet yo‘q!\n\nBalansni yangilash uchun internet kerak.\nInternet yoqilgach qayta urinib ko‘ring.");
+    }
+    return;
+  }
   
    // Tugmalarni vaqtincha "yuklanmoqda" holatiga o‘tkazish
   const btns = [
@@ -2648,6 +2660,11 @@ async function adminRegisterDriver() {
 }
 
   async function doTransfer() {
+    // 🔥 YANGI: internet tekshiruvi
+  if (!(await checkRealInternet())) {
+    alert("⚠️ Internet yo‘q!\n\nPul o‘tkazish uchun internet kerak.\nInternet yoqilgach qayta urinib ko‘ring.");
+    return;
+  }
   // ID inputda "123456789 · Ism" ko‘rinishida bo‘lishi mumkin — faqat raqamlarni olamiz
   const rawToId = document.getElementById("transferToId").value.trim();
   const toId = rawToId.replace(/[^0-9]/g, '').substring(0, 9);
