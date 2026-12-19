@@ -772,37 +772,56 @@ function arrivedAtPickup() {
     alert("Buyurtma ma'lumoti topilmadi");
     return;
   }
-  arrivedToPickup = true;   // 🔥 HISOBLASHNI TO‘XTATISH
-// Darhol 120 soniyani yuboramiz
-if (currentOrder && currentOrder.id) {
-  fetch(API_URL + "/api/order/pickup-info", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      orderId: currentOrder.id,
-      freeWaitRemaining: 120
+  arrivedToPickup = true;
+  // 🔥 YANGI: orderId ni capture qilamiz (retry paytida xavfsizlik uchun)
+  const orderId = currentOrder.id;
+  // 🔥 YANGI: arrived confirmation + retry helper
+  let arrivedConfirmed = false;
+  let arrivedPending = false;
+  const sendArrived = () => {
+    if (arrivedConfirmed || arrivedPending || !orderId) return;
+    arrivedPending = true;
+    fetch(API_URL + "/api/order/arrived", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        driverId: userId,
+        orderId: orderId
+      })
     })
-  }).catch(() => {});
-}
+    .then(res => res.json())
+    .then(data => {
+      arrivedPending = false;
+      if (data.success) {
+        arrivedConfirmed = true;
+        console.log("✅ Arrived backendda tasdiqlandi");
+      }
+    })
+    .catch(err => {
+      arrivedPending = false;
+      console.log("Arrived xato (keyingi tick da qayta urinamiz):", err);
+    });
+  };
+  // Darhol 120 soniyani yuboramiz
+  if (orderId) {
+    fetch(API_URL + "/api/order/pickup-info", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        orderId: orderId,
+        freeWaitRemaining: 120
+      })
+    }).catch(() => {});
+  }
   // Yetib keldim tugmasini yashirish, Start tugmasini ko‘rsatish
   const arrivedBtn = document.getElementById("arrivedBtn");
   const tripBtn = document.getElementById("tripBtn");
-
   if (arrivedBtn) arrivedBtn.style.display = "none";
   if (tripBtn) tripBtn.style.display = "block";
-
-  // Backendga xabar yuborish (ixtiyoriy, keyinroq ishlatish uchun)
-  fetch(API_URL + "/api/order/arrived", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      driverId: userId,
-      orderId: currentOrder.id
-    })
-  }).catch(err => console.log("Arrived xato:", err));
+  // 🔥 Birinchi urinish
+  sendArrived();
   console.log("✅ Haydovchi manzilga yetib keldi — masofa/ETA yangilanish to‘xtatildi");
-
-  // 🔥 Eski timerlarni tozalash
+  // Eski timerlarni tozalash
   if (autoStartTimeout) {
     clearTimeout(autoStartTimeout);
     autoStartTimeout = null;
@@ -811,67 +830,56 @@ if (currentOrder && currentOrder.id) {
     clearInterval(autoStartCountdownInterval);
     autoStartCountdownInterval = null;
   }
-
-  // 🔥 2 DAQIQA (120 soniya) COUNTDOWN + AVTO START
-  autoStartRemainingSec = 120; // 02:00
-
-  // Darhol tugmada ko‘rsatish
+  autoStartRemainingSec = 120;
   function formatCountdown(sec) {
     const m = Math.floor(sec / 60);
     const s = sec % 60;
     return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
   }
-
   if (tripBtn) {
     tripBtn.innerText = `▶ Start (${formatCountdown(autoStartRemainingSec)})`;
   }
-
-// Har soniyada kamaytirish
-autoStartCountdownInterval = setInterval(() => {
-  autoStartRemainingSec--;
-
-  // 🔥 HAR SONIYADA BACKENDGA YUBORISH
-  if (currentOrder && currentOrder.id) {
-    fetch(API_URL + "/api/order/pickup-info", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        orderId: currentOrder.id,
-        freeWaitRemaining: Math.max(0, autoStartRemainingSec)
-      })
-    }).catch(() => {});
-  }
-
-  if (autoStartRemainingSec <= 0) {
-    // Vaqt tugadi → pulli kutish boshlanadi
-    clearInterval(autoStartCountdownInterval);
-    autoStartCountdownInterval = null;
-    autoStartRemainingSec = 0;
-
-    // oxirgi qiymatni ham yuboramiz
-    if (currentOrder && currentOrder.id) {
+  autoStartCountdownInterval = setInterval(() => {
+    autoStartRemainingSec--;
+    // 🔥 RETRY: arrived hali tasdiqlanmagan bo‘lsa, har soniyada qayta urinamiz
+    if (!arrivedConfirmed) {
+      sendArrived();
+    }
+    // Har soniyada pickup-info
+    if (orderId) {
       fetch(API_URL + "/api/order/pickup-info", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          orderId: currentOrder.id,
-          freeWaitRemaining: 0
+          orderId: orderId,
+          freeWaitRemaining: Math.max(0, autoStartRemainingSec)
         })
       }).catch(() => {});
     }
-
-    if (!tripActive && !interval) {
-      startPaidWaiting();
+    if (autoStartRemainingSec <= 0) {
+      clearInterval(autoStartCountdownInterval);
+      autoStartCountdownInterval = null;
+      autoStartRemainingSec = 0;
+      if (orderId) {
+        fetch(API_URL + "/api/order/pickup-info", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            orderId: orderId,
+            freeWaitRemaining: 0
+          })
+        }).catch(() => {});
+      }
+      if (!tripActive && !interval) {
+        startPaidWaiting();
+      }
+      return;
     }
-    return;
-  }
-
-  // Tugma matnini yangilash
-  const btn = document.getElementById("tripBtn");
-  if (btn && !tripActive) {
-    btn.innerText = `▶ Start (${formatCountdown(autoStartRemainingSec)})`;
-  }
-}, 1000);
+    const btn = document.getElementById("tripBtn");
+    if (btn && !tripActive) {
+      btn.innerText = `▶ Start (${formatCountdown(autoStartRemainingSec)})`;
+    }
+  }, 1000);
 }
 function disableWakeLock() {
 
