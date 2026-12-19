@@ -662,39 +662,59 @@ async function requestLocationPermission() {
   }
   // ==================== PULLI KUTISH (faqat vaqt) ====================
 function startPaidWaiting() {
-  if (interval) return; // allaqachon ishlayotgan bo‘lsa qayta ishga tushirmaymiz
-  currentTripStatus = "waiting_paid";   // ← SHU YERGA QO‘SHING
-  // Backendga xabar (ixtiyoriy, lekin tavsiya qilinadi)
-  fetch(API_URL + "/api/trip/start", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      driverId: userId,
-      status: "waiting_paid",   // yoki "started" qoldirsangiz ham bo‘ladi
-      time: document.getElementById("time").innerText,
-      distance: totalDistance.toFixed(2),
-      price: document.getElementById("price").innerText
+  if (interval) return;
+  currentTripStatus = "waiting_paid";
+  // 🔥 YANGI: retry flag'lari
+  let paidWaitConfirmed = false;
+  let paidWaitPending = false;
+  // 🔥 YANGI: retry helper
+  const sendStart = () => {
+    if (paidWaitConfirmed || paidWaitPending) return;
+    paidWaitPending = true;
+    fetch(API_URL + "/api/trip/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        driverId: userId,
+        status: "waiting_paid",
+        time: document.getElementById("time").innerText,
+        distance: totalDistance.toFixed(2),
+        price: document.getElementById("price").innerText
+      })
     })
-  }).catch(err => console.log("Paid waiting xato:", err));
-
-  // Faqat vaqtni ishga tushiramiz
+    .then(res => res.json())
+    .then(data => {
+      paidWaitPending = false;
+      if (data.success) {
+        paidWaitConfirmed = true;
+        console.log("✅ Paid waiting backendda tasdiqlandi");
+      }
+    })
+    .catch(err => {
+      paidWaitPending = false;
+      console.log("Paid waiting xato (retry):", err);
+    });
+  };
+  // 🔥 Birinchi urinish
+  sendStart();
+  // Har soniyada: vaqt hisoblash + syncTrip + retry
   interval = setInterval(() => {
     seconds++;
-    calculate();          // narx oshadi
-    syncTrip();           // backendga yuboradi
+    calculate();
+    syncTrip();
+    // 🔥 YANGI: tasdiqlanmaguncha start'ni qayta yuboramiz
+    if (!paidWaitConfirmed) {
+      sendStart();
+    }
   }, 1000);
-
-  // Tugma matnini o‘zgartiramiz (ixtiyoriy, lekin foydali)
   const btn = document.getElementById("tripBtn");
   if (btn) {
     btn.innerText = "▶ Start (pulli kutish)";
     btn.style.background = "#0f0";
     btn.style.color = "#000";
   }
-
   console.log("⏱ 2 daqiqa o‘tdi → Pulli kutish boshlandi");
 }
-
 function toggleTrip() {
   // Avto-start timerlarini bekor qilish
   if (autoStartTimeout) {
