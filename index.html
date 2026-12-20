@@ -676,7 +676,7 @@ function startPaidWaiting() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         driverId: userId,
-        status: "waiting_paid",
+        status: currentTripStatus,   // 🔥 "waiting_paid" YOKI "running" — holatga qarab
         time: document.getElementById("time").innerText,
         distance: totalDistance.toFixed(2),
         price: document.getElementById("price").innerText
@@ -924,35 +924,55 @@ function disableWakeLock() {
   let totalDistance = 0;
 
   let startPrice = 3000;   // 🔥 endi o‘zgaruvchan
-
-  const pricePerMinute = 300;
-
-  const pricePerKm = 3000;
-
- function startTrip() {
+const pricePerMinute = 300;
+const pricePerKm = 3000;
+function startTrip() {
   if (interval) return;
-  currentTripStatus = "running";   // ← SHU YERGA QO‘SHING
-  // Joriy holatni hisoblab yuboramiz (birinchi marta ham, resume ham)
-  const minutes = Math.floor(seconds / 60);
-  const sec = seconds % 60;
-  const currentTime = `${String(minutes).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
-  const currentDistance = totalDistance.toFixed(2);
-  const currentPrice = document.getElementById("price").innerText;
-  fetch(API_URL + "/api/trip/start", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      driverId: userId,
-      status: "running",
-      time: currentTime,
-      distance: currentDistance,
-      price: currentPrice
+  currentTripStatus = "running";
+  // 🔥 YANGI: retry flag'lari
+  let tripConfirmed = false;
+  let tripPending = false;
+  // 🔥 YANGI: retry helper
+  const sendStart = () => {
+    if (tripConfirmed || tripPending) return;
+    tripPending = true;
+    const minutes = Math.floor(seconds / 60);
+    const sec = seconds % 60;
+    const currentTime = `${String(minutes).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+    fetch(API_URL + "/api/trip/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        driverId: userId,
+        status: "running",
+        time: currentTime,
+        distance: totalDistance.toFixed(2),
+        price: document.getElementById("price").innerText
+      })
     })
-  });
+    .then(res => res.json())
+    .then(data => {
+      tripPending = false;
+      if (data.success) {
+        tripConfirmed = true;
+        console.log("✅ Start backendda tasdiqlandi");
+      }
+    })
+    .catch(err => {
+      tripPending = false;
+      console.log("Start xato (retry):", err);
+    });
+  };
+  // 🔥 Birinchi urinish
+  sendStart();
   interval = setInterval(() => {
     seconds++;
     calculate();
-    syncTrip(); // 🔥 LIVE YUBORISH
+    syncTrip();
+    // 🔥 YANGI: tasdiqlanmaguncha retry
+    if (!tripConfirmed) {
+      sendStart();
+    }
   }, 1000);
 }
 function stopTrip() {
@@ -2887,7 +2907,6 @@ if (order.status === "accepted" || order.status === "arrived" ||
           order.pickupETA != null ? order.pickupETA : "—";
         return;
       }
-
       if (order.status === "arrived") {
         showTripState("Arrived");
         const rem = Number(order.freeWaitRemaining ?? 0);
