@@ -1346,16 +1346,44 @@ function setRole(selectedRole) {
   }
   console.log("Rol tanlandi:", role);
 }
-   async function endTrip() {
+async function endTrip() {
   // ========== 1. INTERNET TEKSHIRUVI ==========
- if (!(await checkRealInternet())) { alert( "⚠️ Internet yo‘q!\n\n" +
-      "Safarni yakunlash uchun internet kerak.\n" +
-      "Internet yongach qayta urining."); return; }
   if (!tripActive) {
     alert("Safar hali boshlanmagan");
     return;
   }
-// 🔥 Darhol countdown ni to‘xtatamiz
+  // 🔥 MUHIM: state ni saqlab qolamiz — fetch muvaffaqiyatli bo‘lsa keyin tozalaymiz
+  const savedPassengerId = currentOrder?.passengerId;
+  const finalTime = document.getElementById("time").innerText;
+  const finalDistance = totalDistance.toFixed(2);
+  const finalPrice = document.getElementById("price").innerText;
+  // ========== 2. FETCH BIRINCHI — barcha tozalashlardan OLDIN ==========
+  let data;
+  try {
+    const res = await fetch(API_URL + "/api/trip", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        role: role,
+        driverId: userId,
+        passengerId: savedPassengerId,
+        time: finalTime,
+        distance: finalDistance,
+        price: finalPrice
+      })
+    });
+    data = await res.json();
+  } catch (err) {
+    console.error("Xato backendga yuborishda:", err);
+    alert("⚠️ Server bilan bog‘lanib bo‘lmadi.\n\nInternetni tekshirib qayta urinib ko‘ring.");
+    return;   // ✅ state INTACT — haydovchi qayta urinishi mumkin
+  }
+  if (!data || !data.success) {
+    alert("❌ Safarni yakunlab bo‘lmadi.\n\n" + ((data && data.error) || "Server xatosi"));
+    return;   // ✅ state INTACT
+  }
+  // ========== 3. MUVAFFAQIYAT: ENDI barcha tozalashlarni bajaramiz ==========
+  // Timerlarni to‘xtatish
   if (autoStartCountdownInterval) {
     clearInterval(autoStartCountdownInterval);
     autoStartCountdownInterval = null;
@@ -1367,97 +1395,63 @@ function setRole(selectedRole) {
   autoStartRemainingSec = 0;
   tripActive = false;
   stopTrip();
-   // ========== SAQLAB OLISH ==========
-  const savedPassengerId = currentOrder?.passengerId;   // ← shu yerda
- // ========== DARHOL TOZALASH ==========
+  // State tozalash
   currentOrder = null;
- routeDrawn = false;
-  // 2. Xaritadagi marshrutni o'chirish
+  routeDrawn = false;
   if (route && yMap) {
     yMap.geoObjects.remove(route);
     route = null;
   }
-    if (orderWatcher) {
+  if (orderWatcher) {
     clearInterval(orderWatcher);
     orderWatcher = null;
   }
-  // ✅ Safarni backend ga yuboramiz
-fetch(API_URL + "/api/trip", {
-  method: "POST",
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({
-    role: role,
-    driverId: userId,                          // ← MUHIM O‘ZGARISH!
-	 passengerId: savedPassengerId,          // ← shu yerda ishlatiladi
-    time: document.getElementById("time").innerText,
-    distance: totalDistance.toFixed(2),
-    price: document.getElementById("price").innerText
-  })
-})
-  .then(res => res.json())
-  .then(data => {
-    console.log("Backend javobi:", data);
-	 // 🔥 YANGI: Komissiya haqida xabar ko'rsatish
-    if (data.commission) {
-      const commissionMsg = 
-        `✅ Safar yakunlandi!\n\n` +
-        `💰 Jami: ${data.roundedPrice} so'm\n` +
-        `📊 Komissiya (12%): ${data.commission} so'm\n` +
-        `💳 Sizga: ${data.roundedPrice - data.commission} so'm`; 
-      // Modalga qo'shimcha ma'lumot qo'shish
-      document.getElementById("mCommission").innerText = data.commission;
-      document.getElementById("mNetIncome").innerText = data.roundedPrice - data.commission;
-    }
-	 // 🔥 YANGI: Narxni 100 ga yaxlitlab ko'rsatish
+  // Javobdan ma'lumotlarni qayta ishlash
+  if (data.commission) {
+    document.getElementById("mCommission").innerText = data.commission;
+    document.getElementById("mNetIncome").innerText = data.roundedPrice - data.commission;
+  }
   if (data.roundedPrice) {
     document.getElementById("price").innerText = data.roundedPrice;
     document.getElementById("mPrice").innerText = data.roundedPrice;
   }
-   // 🔥 MANFIY BALANS TEKSHIRUVI
-    if (data.balanceWentNegative) {
-      alert(
-        `🚫 DIQQAT!\n\n` +
-        `Safar yakunlandi, lekin balansingiz manfiy bo‘lib qoldi:\n` +
-        `${data.finalBalance} so‘m\n\n` +
-        `Siz avtomatik ravishda linyadan chiqarildingiz.\n` +
-        `Linyaga chiqish uchun avval xamyoningizni to‘ldiring.`
-      ); 
-      // Avtomatik offline qilish
-      goOffline();
-    }
-   arrivedToPickup = false;
-   reset();
-   loadWallet();   // ←balans yangilash
-  })
-  .catch(err => {
-    console.error("Xato backendga yuborishda:", err);
-  });
-  // UI elementlarini yangilash
+  // Modalni ochish (reset dan OLDIN — captured values)
+  document.getElementById("mTime").innerText = finalTime;
+  document.getElementById("mDistance").innerText = finalDistance;
+  document.getElementById("mPrice").innerText = data.roundedPrice || finalPrice;
+  document.getElementById("endTripModal").style.display = "flex";
+  // Manfiy balans tekshiruvi
+  if (data.balanceWentNegative) {
+    alert(
+      `🚫 DIQQAT!\n\n` +
+      `Safar yakunlandi, lekin balansingiz manfiy bo‘lib qoldi:\n` +
+      `${data.finalBalance} so‘m\n\n` +
+      `Siz avtomatik ravishda linyadan chiqarildingiz.\n` +
+      `Linyaga chiqish uchun avval xamyoningizni to‘ldiring.`
+    );
+    goOffline();
+  }
+  // State reset
+  arrivedToPickup = false;
+  reset();
+  loadWallet();
+  // UI tozalash
   const btn = document.getElementById("tripBtn");
   if (btn) {
     btn.innerText = "▶ Start";
     btn.style.background = "#0f0";
     btn.style.color = "#000";
   }
-   const tripBtn = document.getElementById("tripBtn");
-   const arrivedBtn = document.getElementById("arrivedBtn");
- if (tripBtn) {
-  tripBtn.style.display = "none";
-}
- if (arrivedBtn) {
-  arrivedBtn.style.display = "block";
-}
+  const tripBtn = document.getElementById("tripBtn");
+  const arrivedBtn = document.getElementById("arrivedBtn");
+  if (tripBtn) tripBtn.style.display = "none";
+  if (arrivedBtn) arrivedBtn.style.display = "block";
   document.getElementById("tripPanel").style.display = "none";
   document.getElementById("orderBox").style.display = "none";
   const acceptBtn = document.getElementById("acceptBtn");
-  if (acceptBtn) {
-    acceptBtn.style.display = "block";
-  }
-  watchOrdersForDriver(); 
-  openEndTripModal();
-  document.getElementById("orderBox").style.display = "none";
-  document.getElementById("tripPanel").style.display = "none";
-  document.getElementById("acceptBtn").style.display = "block";
+  if (acceptBtn) acceptBtn.style.display = "block";
+  // Order watcher ni qayta ishga tushirish
+  watchOrdersForDriver();
 }
 async function cancelOrder() {
   // 🔥 YANGI: internet tekshiruvi
