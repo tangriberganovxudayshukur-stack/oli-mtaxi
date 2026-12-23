@@ -1557,22 +1557,22 @@ function goBack() {
 
   console.log("Orqaga qaytildi (clean)");
 }
-
 async function login() {
+  // 🔥 YANGI: internet tekshiruvi
+  if (!(await checkRealInternet())) {
+    alert("⚠️ Internet yo‘q!\n\nTizimga kirish uchun internet kerak.\nInternet yoqilgach qayta urinib ko‘ring.");
+    return;
+  }
   const phone = document.getElementById("phone").value.trim();
   const password = document.getElementById("password").value;
-  
   showAuthLoader();
-  
   try {
     const res = await fetch(API_URL + "/api/login", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ phone, password })
     });
-
     const data = await res.json();
-
     if (!data.success) {
       alert(data.error);
       hideAuthLoader();
@@ -1587,15 +1587,17 @@ if (data.success) {
       }
   openRoleUI();
 }
-   
   } catch (e) {
     alert("Server bilan bog‘lanib bo‘lmadi");
   }
-
   hideAuthLoader();
 }
-
 async function register() {
+  // 🔥 YANGI: internet tekshiruvi
+  if (!(await checkRealInternet())) {
+    alert("⚠️ Internet yo‘q!\n\nRo‘yxatdan o‘tish uchun internet kerak.\nInternet yoqilgach qayta urinib ko‘ring.");
+    return;
+  }
   if (!role) {
     alert("Avval rol tanlang");
     return;
@@ -1603,24 +1605,19 @@ async function register() {
   const phone = document.getElementById("phone").value.trim();
   const password = document.getElementById("password").value;
   const name = document.getElementById("name").value.trim() || null;   // ← YANGI
-
    // 🔥 YANGI: Referrer ID ni olish
   const referrerIdInput = document.getElementById("referrerId");
   const referrerId = referrerIdInput.value.trim() 
     ? parseInt(referrerIdInput.value.trim()) 
     : null;  // Agar boʻsh boʻlsa null boʻladi
-  
   showAuthLoader();
-  
   try {
     const res = await fetch(API_URL + "/api/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ phone, password, role, referrerId, name })  // ← name qo‘shildi
     });
-
     const data = await res.json();
-
     if (!data.success) {
       alert(data.error);
       hideAuthLoader();
@@ -1637,14 +1634,11 @@ if (data.success) {
       }
         openRoleUI();
 }
-    
   } catch (e) {
-    alert("Server xatosi");
+    alert("Server bilan bog‘lanib bo‘lmadi");
   }
-
   hideAuthLoader();
 }
-
 function openRoleUI() {
   document.getElementById("authUI").style.display = "none";
 
@@ -2648,17 +2642,20 @@ async function loadWallet(showAlert = false) {
   }
 }
 async function adminRegisterDriver() {
+  // 🔥 YANGI: internet tekshiruvi
+  if (!(await checkRealInternet())) {
+    alert("⚠️ Internet yo‘q!\n\nHaydovchini ro‘yxatga olish uchun internet kerak.\nInternet yoqilgach qayta urinib ko‘ring.");
+    return;
+  }
   const phone = document.getElementById("adminDriverPhone").value.trim();
   const password = document.getElementById("adminDriverPassword").value;
   const name = document.getElementById("adminDriverName").value.trim() || null;  // ← YANGI
   const referrerIdInput = document.getElementById("adminDriverReferrer").value.trim();
   const referrerId = referrerIdInput ? parseInt(referrerIdInput) : null;
-
   if (!phone || !password) {
     alert("Telefon va parol majburiy");
     return;
   }
-
   try {
     const res = await fetch(API_URL + "/api/register", {
       method: "POST",
@@ -2672,20 +2669,16 @@ async function adminRegisterDriver() {
       })
     });
     const data = await res.json();
-    
     if (!data.success) {
       alert(data.error || "Xatolik");
       return;
     }
-    
     alert(`✅ Haydovchi muvaffaqiyatli qo‘shildi!\nID: ${data.user.id}\nTelefon: ${phone}`);
-    
     // Formani tozalash
     document.getElementById("adminDriverPhone").value = "+998";
     document.getElementById("adminDriverPassword").value = "";
 	document.getElementById("adminDriverName").value = "";          // ← shu yerda
     document.getElementById("adminDriverReferrer").value = "";
-    
   } catch (e) {
     alert("Server xatosi");
   }
