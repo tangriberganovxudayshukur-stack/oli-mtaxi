@@ -1309,42 +1309,72 @@ function initMap(lat, lng) {
 }
 
 let role = null;
-
-function setRole(selectedRole) {
-  role = selectedRole;
-  document.getElementById("roleSelect").style.display = "none";
-  document.getElementById("authUI").style.display = "block";
-  
-  document.getElementById("authTitle").innerText =
-    role === "driver" ? "🚕 Haydovchi kirishi" :
-    role === "passenger" ? "🧍 Yo‘lovchi kirishi" :
-    "🛠 Admin kirishi";
-
-  // 🔥 YANGI: faqat yo‘lovchiga register + referrer ko‘rsatamiz
-  const referrerInput = document.getElementById("referrerId");
-  const registerBtn = document.getElementById("registerBtn");
-  const driverCallAdmin = document.getElementById("driverCallAdmin");
-  
-  if (role === "passenger") {
-    referrerInput.style.display = "block";
-    registerBtn.style.display = "block";
-	driverCallAdmin.style.display = "none";
-	document.getElementById("passengerAuthHint").style.display = "block";   // ← YANGI
+// ==================== UNIVERSAL GPS CHECK (Web + APK) ====================
+let gpsCheckInProgress = false;
+async function ensureGPSReady() {
+  // APK muhitida CapacitorSettings plugini mavjud bo'ladi
+  const Settings = window.Capacitor?.Plugins?.CapacitorSettings;
+  // ========== APK: Android tizim dialogi ==========
+  if (Settings?.locationAccuracy) {
+    try {
+      const result = await Settings.locationAccuracy();
+      console.log("📍 Location accuracy dialog natijasi:", result);
+      // Plugin "enabled" | "disabled" | "unknown" qaytarishi mumkin
+      if (result?.status === "disabled") {
+        // Foydalanuvchi "Kerak emas" bosdi yoki GPS hali ham o'chiq
+        return false;
+      }
+      return true;
+    } catch (e) {
+      console.error("APK GPS dialog xatosi:", e);
+      return false;
+    }
   }
-  else if (role === "driver") {
-    referrerInput.style.display = "none";
-    registerBtn.style.display   = "none";
-    driverCallAdmin.style.display = "block";   // 🔥 faqat haydovchiga
-	document.getElementById("passengerAuthHint").style.display = "none";    // ← YANGI
-  } 
-  else {
-    // admin 
-    referrerInput.style.display = "none";
-    registerBtn.style.display = "none";
-    driverCallAdmin.style.display = "none";
-	 document.getElementById("passengerAuthHint").style.display = "none";    // ← YANGI
+  // ========== WEB: brauzerning o'z native prompt'i ==========
+  return new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      () => resolve(true),
+      () => resolve(false),
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }
+    );
+  });
+}
+async function setRole(selectedRole) {
+  if (gpsCheckInProgress) return;
+  gpsCheckInProgress = true;
+  try {
+    const gpsOk = await ensureGPSReady();
+    if (!gpsOk) return; // ❌ GPS yo'q → rol tanlash ekranida qolamiz
+    role = selectedRole;
+    document.getElementById("roleSelect").style.display = "none";
+    document.getElementById("authUI").style.display = "block";
+    document.getElementById("authTitle").innerText =
+      role === "driver" ? "🚕 Haydovchi kirishi" :
+      role === "passenger" ? "🧍 Yo‘lovchi kirishi" :
+      "🛠 Admin kirishi";
+    const referrerInput = document.getElementById("referrerId");
+    const registerBtn = document.getElementById("registerBtn");
+    const driverCallAdmin = document.getElementById("driverCallAdmin");
+    if (role === "passenger") {
+      referrerInput.style.display = "block";
+      registerBtn.style.display = "block";
+      driverCallAdmin.style.display = "none";
+      document.getElementById("passengerAuthHint").style.display = "block";
+    } else if (role === "driver") {
+      referrerInput.style.display = "none";
+      registerBtn.style.display = "none";
+      driverCallAdmin.style.display = "block";
+      document.getElementById("passengerAuthHint").style.display = "none";
+    } else {
+      referrerInput.style.display = "none";
+      registerBtn.style.display = "none";
+      driverCallAdmin.style.display = "none";
+      document.getElementById("passengerAuthHint").style.display = "none";
+    }
+    console.log("Rol tanlandi:", role);
+  } finally {
+    gpsCheckInProgress = false;
   }
-  console.log("Rol tanlandi:", role);
 }
 async function endTrip() {
   // ========== 1. INTERNET TEKSHIRUVI ==========
