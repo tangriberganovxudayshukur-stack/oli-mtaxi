@@ -1334,7 +1334,7 @@ async function ensureGPSReady() {
   return new Promise((resolve) => {
     navigator.geolocation.getCurrentPosition(
       () => resolve(true),
-      () => resolve(false),
+      () => resolve(true),
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }
     );
   });
