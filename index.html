@@ -1176,14 +1176,13 @@ function enableTracking() {
     }
   );
 }//Funksiya tugadi
-
 async function goOnline() {
   if (!userId) { alert("Avval tizimga kiring!"); return; }
 if (!(await checkRealInternet())) { alert("Internet yo'q. Linyaga chiqib bo'lmaydi."); return; }  
   // 🔥 GPS ruxsatini so'rash
   const granted = await requestLocationPermission();
   if (!granted) return;
-   
+   await ensureGPSReady();   // ← QO'SHING (permission keyin, tracking oldin)
   fetch(API_URL + "/api/driver/online", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -1579,6 +1578,7 @@ if (data.success) {
       if (data.warning) {
         alert(data.warning);
       }
+if (role === "passenger") await ensureGPSReady();   // ← QO'SHING 
   openRoleUI();
 }
   } catch (e) {
@@ -1626,6 +1626,7 @@ if (data.success) {
       } else {
         alert("Ro‘yxatdan o‘tildi!");
       }
+	   if (role === "passenger") await ensureGPSReady();   // ← QO'SHING
         openRoleUI();
 }
   } catch (e) {
@@ -2772,12 +2773,21 @@ async function adminRegisterDriver() {
     }
   }
 }
-
 function callAdmin() {
   // ⚠️ O‘zingizning admin telefon raqamingizni yozing
   const adminPhone = "+998975167605";   // ← bu yerni o‘zgartiring
-  
   window.location.href = `tel:${adminPhone}`;
+}
+async function ensureGPSReady() {
+  const Settings = window.Capacitor?.Plugins?.CapacitorSettings;
+  if (!Settings?.locationAccuracy) return;   // web — no-op (Chrome o'zi dialog ochadi)
+  try {
+    const result = await Settings.locationAccuracy();
+    console.log("📍 Location accuracy:", result);
+    // Plugin o'zi Android tizim dialogini ochadi (Kerak emas / Yoqish)
+  } catch (e) {
+    console.error("APK GPS dialog xato:", e);
+  }
 }
 //   npx http-server .                         bu front server uchun powershel kodi faqat lakal
 //   npx http-server . -a 0.0.0.0 -p 8080      bu lakal ham tashqi qurulmalarga pwsh kodi 
